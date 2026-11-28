@@ -89,6 +89,10 @@ def rearrange_annotations(mt: hl.MatrixTable, gene_mapping: hl.DictExpression) -
                 ),
             )
 
+    # CCM: read as LoF below, but not written by every caller/annotation
+    if 'PREDICTED_INTRAGENIC_EXON_DUP' not in mt.info:
+        mt = mt.annotate_rows(info=mt.info.annotate(PREDICTED_INTRAGENIC_EXON_DUP=hl.empty_array(hl.tstr)))
+
     # trying to sustain backwards compatibility with a changing GATK-SV/gCNV pipeline combination
     if 'AF_MALE' in mt.info:
         mt = mt.annotate_rows(
@@ -113,7 +117,10 @@ def rearrange_annotations(mt: hl.MatrixTable, gene_mapping: hl.DictExpression) -
             algorithms=mt.info.ALGORITHMS,
             gnomad_sv_ID=mt.info[f'{GNOMAD_POP}_sv_SVID'],
             gnomad_sv_AF=mt.info[f'{GNOMAD_POP}_sv_AF'],
-            lof=hl.set(mt.info['PREDICTED_LOF']),
+            # CCM: an intragenic exon duplication is treated as LoF. or_else: either field can be absent on a record
+            lof=hl.set(hl.or_else(mt.info['PREDICTED_LOF'], hl.empty_array(hl.tstr))).union(
+                hl.set(hl.or_else(mt.info['PREDICTED_INTRAGENIC_EXON_DUP'], hl.empty_array(hl.tstr))),
+            ),
             bnd=hl.set(mt.info['PREDICTED_BREAKEND_EXONIC']),
             n_het=mt.info.N_HET,
             n_homalt=mt.info.N_HOMALT,
