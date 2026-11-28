@@ -153,7 +153,7 @@ mkdir -p /hpf/largeprojects/tgnode/sandbox/rkhan/talos/resources/container
 From the local machine, transfer the archive:
 
 ```bash
-scp /path/to/output/talos_12.2.1_amd64.tar \
+scp /path/to/output/talos_12.3.2_amd64.tar \
     YOUR_HPF_LOGIN:/hpf/largeprojects/tgnode/sandbox/rkhan/talos/resources/container/
 ```
 
@@ -176,7 +176,7 @@ After this validation succeeds, the transferred Docker archive and temporary
 Singularity build cache can be removed from HPF:
 
 ```bash
-rm $TALOS_BASE/resources/container/talos_12.2.1_amd64.tar
+rm $TALOS_BASE/resources/container/talos_12.3.2_amd64.tar
 rm -r $TALOS_BASE/resources/container/singularity/cache
 rm -r $TALOS_BASE/resources/container/singularity/tmp
 rmdir $TALOS_BASE/resources/container/singularity
