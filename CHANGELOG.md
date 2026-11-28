@@ -17,16 +17,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 <!--changelog-start-->
 <!--latest-start-->
 
+[12.3.1] - 2026-11
+
+### Fixed
+
+  * Single-sample VCF inputs (`ss_vcf_dir`) are now split and left-aligned per sample before merging, instead of after (#729). When an allele was part of a multi-allelic record in one sample but a separate record in another, the merge split it across two rows, each with only some samples' genotypes. That produced false de novo calls and dropped alleles. Cohorts annotated from `ss_vcf_dir` before this fix keep the bad rows until their `${cohort}_annotated/` directory is deleted and they are re-annotated. A variant written twice within one sample's VCF is now also deduplicated
+
+[12.3.0] - 2026-10
+
+### Added
+
+* New SV category, aimed at matching CNVs to PanelApp's regulatory regions
+* These are interpreted separately from other Genes, SVs, and STRs
+* A match is made when a CNV overlaps a region by a minimum of x%, and is DUP/DEL matched
+
+[12.2.1] - 2026-10
+
+### Changed
+
+* SVs with non-symbolic ALT alleles are skipped prior to running GATK SvAnnotate
+
 [12.2.0] - 2026-09
 
 ### Added
 
 * Panel confidence (Red/Amber/Green) is now recorded in the history, and if a variant is newly promoted to Green, this is identified in the report
 * The Report has Emojis next to the date if variant evidence changes:
-    🆕 - Seen previously, but has additional categories in this round
-    💫 - ClinVar star count has increased
-    🎯 - Newly phenotype-matched
-    🚦 - Newly Green in PanelApp
+    * ➕ - Seen previously, but has additional categories in this round (this was briefly 🆕)
+    * 💫 - ClinVar star count has increased
+    * 🎯 - Newly phenotype-matched
+    * 🚦 - Newly Green in PanelApp
 * STRs are now accessible via the Nextflow implementation. This requires a STRipy JSON -> VCF conversion using `src/talos/scripts/stripy_json_to_vcf.py`
 * By default, STRs are only analysed on panels phenotypically-matched to the participant to suppress incidental findings.
 

@@ -481,6 +481,7 @@ def organise_de_novo(info_dict: dict[str, Any], alt_depths: dict[str, int], ab_r
 def create_str_variant(
     var: 'cyvcf2.Variant',
     samples: list[str],
+    ped_samples: set[str],
 ) -> ShortTandemRepeat | None:
     """Takes a variant row from an STR 'joint-call', and parses into a Variant object."""
 
@@ -500,7 +501,7 @@ def create_str_variant(
     # shuffle the gene ID (ENSG) to match the location Hail classifiers put it
     info['gene_id'] = info.pop('gene')
 
-    het_samples, hom_samples = get_non_ref_samples(variant=var, samples=samples)
+    het_samples, hom_samples = get_non_ref_samples(variant=var, samples=samples, ped_samples=ped_samples)
 
     # no samples with an STR call, reject the whole variant row
     if not (het_samples or hom_samples):
@@ -601,6 +602,7 @@ def extract_sample_calls(
 def create_small_variant(
     var: 'cyvcf2.Variant',
     samples: list[str],
+    ped_samples: set[str],
     family_members_by_sample: dict[str, set[str]] | None = None,
 ) -> SmallVariant | None:
     """Takes a small variant and creates a Model from it."""
@@ -608,7 +610,7 @@ def create_small_variant(
     coordinates = Coordinates(chrom=var.CHROM.replace('chr', ''), pos=var.POS, ref=var.REF, alt=var.ALT[0])
     info: dict[str, Any] = {x.lower(): y for x, y in var.INFO} | {'var_link': coordinates.string_format}
 
-    het_samples, hom_samples = get_non_ref_samples(variant=var, samples=samples)
+    het_samples, hom_samples = get_non_ref_samples(variant=var, samples=samples, ped_samples=ped_samples)
 
     # organise PM5
     organise_pm5(info)
@@ -702,7 +704,7 @@ def create_small_variant(
     )
 
 
-def create_structural_variant(var: 'cyvcf2.Variant', samples: list[str]) -> StructuralVariant:
+def create_structural_variant(var: 'cyvcf2.Variant', samples: list[str], ped_samples: set[str]) -> StructuralVariant:
     """
     takes an SV and creates a Model from it
     far less complicated than the SmallVariant model
@@ -710,6 +712,7 @@ def create_structural_variant(var: 'cyvcf2.Variant', samples: list[str]) -> Stru
     Args:
         var ():
         samples ():
+        ped_samples (set[str]): all sample IDs present in the Pedigree
     """
 
     # variant link for SVs is the RSID value
@@ -721,7 +724,11 @@ def create_structural_variant(var: 'cyvcf2.Variant', samples: list[str]) -> Stru
 
     coordinates = Coordinates(chrom=var.CHROM.replace('chr', ''), pos=var.POS, ref=var.ALT[0], alt=str(info['svlen']))
 
-    het_samples, hom_samples = get_non_ref_samples(variant=var, samples=samples)
+    het_samples, hom_samples = get_non_ref_samples(variant=var, samples=samples, ped_samples=ped_samples)
+
+    # region matches are recorded on every exploded row, only apply the category to the row for that region
+    if info['gene_id'] in info.get('categorydetailsregulatorycnv', 'missing').split('+'):
+        info['categorybooleanregulatorycnv'] = 1
 
     # set the class attributes
     boolean_categories = [key for key in info if key.startswith('categoryboolean')]
@@ -768,6 +775,7 @@ def gather_gene_dict_from_contig(
     contig: str,
     variant_sources: dict[str, 'cyvcf2.VCFReader'],
     panelapp: PanelApp,
+    ped_samples: set[str],
     family_members_by_sample: dict[str, set[str]] | None = None,
 ) -> GeneDict:
     """
@@ -781,6 +789,7 @@ def gather_gene_dict_from_contig(
         variant_sources (): dict mapping each variant type to a VCF reader instance
                             known types: small, sv, mito (chrM only), str
         panelapp (PanelApp): PanelApp details parsed for this run
+        ped_samples (set[str]): set of samples present in the Pedigree
         family_members_by_sample (dict): sample ID -> all sample IDs in that family, used to retain
                                          AD/DP/GQ for relatives of carriers (for display only)
 
@@ -812,6 +821,7 @@ def gather_gene_dict_from_contig(
             small_variant := create_small_variant(
                 var=variant,
                 samples=small_samples,
+                ped_samples=ped_samples,
                 family_members_by_sample=family_members_by_sample,
             )
         ) is None:
@@ -828,7 +838,7 @@ def gather_gene_dict_from_contig(
         sv_samples = variant_sources['sv'].samples
         structural_variants = 0
         for variant in variant_sources['sv'](contig):
-            structural_variant = create_structural_variant(var=variant, samples=sv_samples)
+            structural_variant = create_structural_variant(var=variant, samples=sv_samples, ped_samples=ped_samples)
             structural_variants += 1
             contig_dict[structural_variant.info['gene_id']].append(structural_variant)
         logger.info(f'Contig {contig} contained {structural_variants} SVs')
@@ -839,7 +849,7 @@ def gather_gene_dict_from_contig(
         str_samples = variant_sources['str'].samples
         str_variants = 0
         for variant in variant_sources['str'](contig):
-            if str_var := create_str_variant(var=variant, samples=str_samples):
+            if str_var := create_str_variant(var=variant, samples=str_samples, ped_samples=ped_samples):
                 # skip any which aren't accepted in PanelApp's repeat disorders panel
                 if str_var.info['gene_id'] not in panelapp.strs:
                     continue
@@ -857,6 +867,7 @@ def gather_gene_dict_from_contig(
             if mito_var := create_small_variant(
                 var=variant,
                 samples=mito_samples,
+                ped_samples=ped_samples,
                 family_members_by_sample=family_members_by_sample,
             ):
                 mito_variants += 1
@@ -904,7 +915,11 @@ def read_json_from_path(read_path: str | None = None, default: Any = None, retur
         return json_data
 
 
-def get_non_ref_samples(variant: 'cyvcf2.Variant', samples: list[str]) -> tuple[set[str], set[str]]:
+def get_non_ref_samples(
+    variant: 'cyvcf2.Variant',
+    samples: list[str],
+    ped_samples: set[str],
+) -> tuple[set[str], set[str]]:
     """
     For this variant, find all samples with a call. cyvcf2 uses 0,1,2,3==HOM_REF, HET, UNKNOWN, HOM_ALT.
     Returns 2 sets of strings; het sample ID, hom sample IDs
@@ -914,6 +929,10 @@ def get_non_ref_samples(variant: 'cyvcf2.Variant', samples: list[str]) -> tuple[
 
     # this iteration is based on the cyvcf2 representations
     for sam, genotype_int in zip(samples, variant.gt_types, strict=True):
+        # remove any participants we don't have pedigree data for
+        if sam not in ped_samples:
+            continue
+
         if genotype_int in BAD_GENOTYPES:
             continue
         if genotype_int == HETALT:
@@ -1022,91 +1041,153 @@ def annotate_variant_dates_using_prior_results(results: ResultData, previous_res
         if sample not in previous_results.results:
             continue
 
-        # collect variant list into a dict for easy lookup
-        new_vars = {var.var_data.coordinates.string_format: var for var in content.variants}
+        # one variant can be reported once per MOI (e.g. X_Male and X_Dominant), so a coordinate can carry several
+        # results in either run - group both sides by coordinate, never assume one result per variant
+        new_vars: dict[str, list[ReportVariant]] = defaultdict(list)
+        for new_var in content.variants:
+            new_vars[new_var.var_data.coordinates.string_format].append(new_var)
 
-        # scroll over all the variants found in the previous run
+        old_vars: dict[str, list[ReportVariant]] = defaultdict(list)
         for old_var in previous_results.results[sample].variants:
-            old_coord = old_var.var_data.coordinates.string_format
+            old_vars[old_var.var_data.coordinates.string_format].append(old_var)
+
+        for coord, old_results in old_vars.items():
             # we didn't recover this variant in the current run - insert it into new results, marking as not found
-            if old_coord not in new_vars:
-                old_var.categories = {translate_category(key): val for key, val in old_var.categories.items()}
-                old_var.found_in_current_run = False
-                old_var.clinvar_increase = False
-                old_var.confidence_increase = False
-                content.variants.append(old_var)
+            if coord not in new_vars:
+                for old_var in old_results:
+                    old_var.categories = {translate_category(key): val for key, val in old_var.categories.items()}
+                    old_var.found_in_current_run = False
+                    old_var.clinvar_increase = False
+                    old_var.confidence_increase = False
+                    content.variants.append(old_var)
                 continue
 
-            # we found this variant again, but do we have any new categories to add?
-            new_var = new_vars[old_coord]
+            # every current result for this variant inherits the full history, from all of its prior results
+            history = _combine_prior_results(old_results)
+            for new_var in new_vars[coord]:
+                _carry_history_forward(new_var, history)
 
-            # categories seen before keep their original date
-            for cat, date in old_var.categories.items():
-                new_var.categories[translate_category(cat)] = date
+                # support variants are specific to one MOI (e.g. a comp-het partner), so only carry them between
+                # results with the same MOI - falling back to all prior results if no MOI matches
+                same_moi = [old_var for old_var in old_results if old_var.reasons == new_var.reasons] or old_results
 
-            # collect all the dates we have for first category assignment - this must follow the merge above,
-            # or every re-found category would contribute today's date
-            evidence_dates = list(new_var.categories.values())
+                # not recording this as an updated date - a new supporting variant is given
+                # today's date, so no need to change the date on both events. More useful to separate
+                # the date of the 'primary' and date of the new 'secondary'
+                for old_var in same_moi:
+                    new_var.support_vars.update(old_var.support_vars)
 
-            # set the provisional first-tagged date based on categories or the date this variant became green
-            # date of becoming green, implying previous amber/red rating during a Talos run, is preserved
-            if old_var.newly_green_date:
-                # preserve the date this became green
-                new_var.newly_green_date = old_var.newly_green_date
-                evidence_dates.append(old_var.newly_green_date)
 
-                # pick the latter of (first categorised) | (newly green but previously seen)
-                new_var.first_tagged = max(min(new_var.categories.values()), old_var.newly_green_date)
+def _combine_prior_results(old_results: list[ReportVariant]) -> ReportVariant:
+    """
+    Fold every prior result for one sample-variant into a single history record. Takes the earliest date for each
+    category, the earliest phenotype match & newly-green dates, and the highest ClinVar stars & panel confidence.
 
-            else:
-                new_var.first_tagged = min(new_var.categories.values())
+    Args:
+        old_results (list[ReportVariant]): all results at one coordinate for one sample, from the previous run
 
-            # record a ClinVar star update, but don't update the dates on this basis
-            # we already record 0-star as a distinct category from 1+ star
-            if new_var.clinvar_stars:
-                new_var.clinvar_increase = bool(
-                    old_var.clinvar_stars is None or new_var.clinvar_stars > old_var.clinvar_stars,
-                )
+    Returns:
+        a copy of the first result, with the history fields combined across all the results
+    """
+    history = old_results[0].model_copy(deep=True)
+    history.categories = {}
 
-            # If the latest event has an upgraded PanelApp confidence, today's date drives the discovery date.
-            # OMIM is displayed as confidence 4, but is a source category rather than a PanelApp confidence.
-            old_panelapp_confidence = panelapp_confidence(old_var)
-            new_panelapp_confidence = panelapp_confidence(new_var)
+    for old_var in old_results:
+        for cat, date in old_var.categories.items():
+            cat_name = translate_category(cat)
+            history.categories[cat_name] = min(date, history.categories.get(cat_name, date))
 
-            # this is a placeholder applied during liftover, we replace this value with the current confidence level
-            if old_panelapp_confidence == -1:
-                pass
+        if old_var.newly_green_date:
+            history.newly_green_date = min(filter(None, [history.newly_green_date, old_var.newly_green_date]))
 
-            elif (
-                new_panelapp_confidence == GREEN_CONFIDENCE
-                and new_panelapp_confidence > old_panelapp_confidence
-            ):
-                # if the gene rating bump means this gene is now Green, bump confidence
-                new_var.confidence_increase = True
-                evidence_dates.append(get_evidence_date())
+        if old_var.date_of_phenotype_match:
+            history.date_of_phenotype_match = min(
+                filter(None, [history.date_of_phenotype_match, old_var.date_of_phenotype_match]),
+            )
 
-                # the first time a panel is rated Green - first tagged is moved up
-                new_var.first_tagged = get_evidence_date()
+        if old_var.clinvar_stars is not None:
+            history.clinvar_stars = max(history.clinvar_stars or 0, old_var.clinvar_stars)
 
-                new_var.newly_green_date = get_evidence_date()
+        history.max_confidence = max(history.max_confidence, old_var.max_confidence)
+        # CCM: track the PanelApp-only confidence separately (OMIM is displayed as confidence 4, but is a source
+        # category, not a PanelApp rating) - see panelapp_confidence()
+        history.max_panelapp_confidence = max(panelapp_confidence(history), panelapp_confidence(old_var))
 
-            # Preserve the highest historical PanelApp confidence, as before, without carrying an old OMIM category
-            # into a run where the candidate no longer has current OMIM support.
-            new_var.max_panelapp_confidence = max(old_panelapp_confidence, new_panelapp_confidence)
-            if new_var.max_confidence != OMIM_CONFIDENCE:
-                new_var.max_confidence = new_var.max_panelapp_confidence
+    return history
 
-            # we previously had a phenotype match date, carry it forward
-            if old_pheno := old_var.date_of_phenotype_match:
-                new_var.date_of_phenotype_match = old_pheno
-                evidence_dates.append(old_pheno)
 
-            # not recording this as an updated date - a new supporting variant is given
-            # today's date, so no need to change the date on both events. More useful to separate
-            # the date of the 'primary' and date of the new 'secondary'
-            new_var.support_vars.update(old_var.support_vars)
+def _carry_history_forward(new_var: ReportVariant, old_var: ReportVariant) -> None:
+    """
+    Update the dates and flags on a result from the current run, using the history of the same variant.
 
-            new_var.evidence_last_updated = max(evidence_dates)
+    Args:
+        new_var (ReportVariant): result from the current run, updated in place
+        old_var (ReportVariant): the combined prior history for the same sample-variant
+    """
+
+    # categories seen before keep their original date
+    for cat, date in old_var.categories.items():
+        new_var.categories[translate_category(cat)] = date
+
+    # collect all the dates we have for first category assignment - this must follow the merge above,
+    # or every re-found category would contribute today's date
+    evidence_dates = list(new_var.categories.values())
+
+    # set the provisional first-tagged date based on categories or the date this variant became green
+    # date of becoming green, implying previous amber/red rating during a Talos run, is preserved
+    if old_var.newly_green_date:
+        # preserve the date this became green
+        new_var.newly_green_date = old_var.newly_green_date
+        evidence_dates.append(old_var.newly_green_date)
+
+        # pick the latter of (first categorised) | (newly green but previously seen)
+        new_var.first_tagged = max(min(new_var.categories.values()), old_var.newly_green_date)
+
+    else:
+        new_var.first_tagged = min(new_var.categories.values())
+
+    # record a ClinVar star update, but don't update the dates on this basis
+    # we already record 0-star as a distinct category from 1+ star
+    if new_var.clinvar_stars:
+        new_var.clinvar_increase = bool(
+            old_var.clinvar_stars is None or new_var.clinvar_stars > old_var.clinvar_stars,
+        )
+
+    # if the latest event has an upgraded panel confidence, today's date drives the discovery date.
+    # we always want to recognise a jump to green, Amber/Red panel usage depends on local appetite
+
+    # CCM: compare PanelApp-only confidence - OMIM is displayed as confidence 4, but is a source category rather than
+    # a PanelApp rating, so an OMIM match must not count as a jump to Green
+    old_panelapp_confidence = panelapp_confidence(old_var)
+    new_panelapp_confidence = panelapp_confidence(new_var)
+
+    # this is a placeholder applied during liftover, we replace this value with the current confidence level
+    if old_panelapp_confidence == -1:
+        pass
+
+    elif new_panelapp_confidence == GREEN_CONFIDENCE and new_panelapp_confidence > old_panelapp_confidence:
+        # if the gene rating bump means this gene is now Green, bump confidence
+        # CCM: get_evidence_date, so retrospective (--evidence_date) runs date this at the evidence date
+        new_var.confidence_increase = True
+        evidence_dates.append(get_evidence_date())
+
+        # the first time a panel is rated Green - first tagged is moved up
+        new_var.first_tagged = get_evidence_date()
+
+        new_var.newly_green_date = get_evidence_date()
+
+    # Preserve the highest historical PanelApp confidence, without carrying an old OMIM category
+    # into a run where the candidate no longer has current OMIM support.
+    new_var.max_panelapp_confidence = max(old_panelapp_confidence, new_panelapp_confidence)
+    if new_var.max_confidence != OMIM_CONFIDENCE:
+        new_var.max_confidence = new_var.max_panelapp_confidence
+
+    # we previously had a phenotype match date, carry it forward
+    if old_pheno := old_var.date_of_phenotype_match:
+        new_var.date_of_phenotype_match = old_pheno
+        evidence_dates.append(old_pheno)
+
+    new_var.evidence_last_updated = max(evidence_dates)
 
 
 def generate_summary_stats(result_set: ResultData):

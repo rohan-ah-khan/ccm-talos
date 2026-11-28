@@ -28,6 +28,7 @@ from talos.models import (
     ParticipantHPOPanels,
     ParticipantMeta,
     ParticipantResults,
+    RegionDetail,
     ReportPanel,
     ReportVariant,
     ResultData,
@@ -62,7 +63,7 @@ CUSTOM_PANEL_ID = 0
 
 
 def participant_moi_groups(
-    gene_data: GeneDetail,
+    gene_data: GeneDetail | RegionDetail,
     participants: dict[str, ParticipantHPOPanels],
 ) -> dict[str, set[str]]:
     """Group participants by the MOI from panels applicable to each participant.
@@ -132,10 +133,10 @@ def set_up_moi_filters(panelapp_data: PanelApp, pedigree: PedigreeParser) -> dic
 
     moi_dictionary = {}
 
-    # Iterate over all genes. New panel data retains per-panel MOI, allowing
+    # Iterate over all genes and PanelApp CNV regions. New panel data retains per-panel MOI, allowing
     # participants to be grouped by only their applicable panels. Older panel
     # JSON falls back to the historical cohort-wide gene MOI.
-    for gene_data in panelapp_data.genes.values():
+    for gene_data in [*panelapp_data.genes.values(), *panelapp_data.regions.values()]:
         target_mois = set(participant_moi_groups(gene_data, panelapp_data.participants)) or {gene_data.moi}
         for gene_moi in target_mois:
             if gene_moi not in moi_dictionary:
@@ -157,7 +158,7 @@ def apply_moi_to_variants(
     Args:
         variant_dict (dict): all possible variants, lists indexed by gene
         moi_lookup (dict): the MOI model runner per MOI string
-        panelapp_data (PanelApp): all genes, participants, and relevant panel details
+        panelapp_data (PanelApp): all genes, CNV regions, participants, and relevant panel details
         pedigree (PedigreeParser): the pedigree for this cohort
     """
 
@@ -168,7 +169,8 @@ def apply_moi_to_variants(
 
         # extract the panel data specific to this gene
         # extract once per gene, not once per variant
-        panel_gene_data = panelapp_data.genes.get(gene)
+        # a gene ID, or a PanelApp region name for region-matched CNVs
+        panel_gene_data = panelapp_data.genes.get(gene) or panelapp_data.regions.get(gene)
 
         # variant appears to be in a red gene
         if panel_gene_data is None:
@@ -257,6 +259,8 @@ def filter_results_to_panels(
         # pick panels appropriately depending on the entity type.
         if isinstance(each_event.var_data, ShortTandemRepeat):
             panelapp_content = panelapp.strs[each_event.gene]
+        elif each_event.gene in panelapp.regions:
+            panelapp_content = panelapp.regions[each_event.gene]
         else:
             panelapp_content = panelapp.genes[each_event.gene]
 
@@ -523,6 +527,10 @@ def main(
         # slim down the pedigree to only samples we have in the pedigrees
         ped.set_participants(ped.strip_pedigree_to_samples(all_samples))
 
+        # if participants were found in the variant data, but not in the pedigree, warn
+        if missing := all_samples - ped.get_all_sample_ids():
+            logger.warning(f'{len(missing)} samples in variant data but not in Pedigree, ignoring: {missing}')
+
         # reduce cohort to singletons, if the config says so
         if config_retrieve('singletons', False):
             logger.info('Reducing pedigree to affected singletons only')
@@ -538,6 +546,8 @@ def main(
         # set up the inheritance checks
         moi_lookup = set_up_moi_filters(panelapp_data=panelapp, pedigree=ped)
 
+        ped_samples = ped.get_all_sample_ids()
+
         # obtain a set of all contigs with variants
         for contig in canonical_contigs_from_vcf(vcf_opened):
             # assemble {gene: [var1, var2, ..]}
@@ -545,6 +555,7 @@ def main(
                 contig=contig,
                 variant_sources=source_vcfs,
                 panelapp=panelapp,
+                ped_samples=ped_samples,
                 family_members_by_sample=family_members_by_sample,
             )
 

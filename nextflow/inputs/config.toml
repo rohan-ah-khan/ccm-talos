@@ -4,7 +4,9 @@ panelapp = "https://panelapp-aus.org/api/v1/panels"
 require_pheno_match = [ "FLG", "GJB2", "F2", "F5", "HFE"]
 within_x_months = 24
 forbidden_genes = []
-forced_panels = [ 144, 239]
+
+# 93 carries the region the SV test data expects
+forced_panels = [ 144, 239, 93]
 
 # confidence level - set this to a lower value to allow non-green PanelApp genes into the analysis
 # 3 = Green only
@@ -52,6 +54,10 @@ min_depth = 5
 max_depth = 1000
 min_proband_gq = 25
 min_alt_depth = 5
+
+[RunHailFilteringSv]
+# if a regulatory region fully covers a CNV, require at least this % of the region to be covered to assess as a match
+regulatory_region_percentage = 10
 
 [ValidateMOI]
 ## opt-in enhanced logging to explain reasons for candidate variants being skipped
