@@ -147,14 +147,14 @@ bash docker/scripts/build_docker.sh /path/to/output
 Create the container directory on HPF:
 
 ```bash
-mkdir -p /hpf/largeprojects/tgnode/sandbox/rkhan/talos/resources/container
+mkdir -p /path/to/talos/resources/container
 ```
 
 From the local machine, transfer the archive:
 
 ```bash
 scp /path/to/output/talos_12.3.2_amd64.tar \
-    YOUR_HPF_LOGIN:/hpf/largeprojects/tgnode/sandbox/rkhan/talos/resources/container/
+    YOUR_HPF_LOGIN:/path/to/talos/resources/container/
 ```
 
 #### 3. Build and validate Singularity on HPF
@@ -163,7 +163,7 @@ From the cloned repository in an interactive HPF compute session, run:
 
 ```bash
 bash docker/scripts/build_singularity.sh \
-    /hpf/largeprojects/tgnode/sandbox/rkhan/talos/resources/container
+    /path/to/talos/resources/container
 ```
 
 A successful build ends with:

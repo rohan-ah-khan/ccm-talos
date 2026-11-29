@@ -32,3 +32,4 @@ singularity exec --cleanenv "$OUTPUT_DIR/talos_12.3.2.sif" bash -euc '
 '
 
 echo "Saved to $OUTPUT_DIR/talos_12.3.2.sif"
+echo "[SUCCESS] TALOS Singularity image passed validation."

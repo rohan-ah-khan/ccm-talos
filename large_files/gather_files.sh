@@ -172,7 +172,7 @@ COMPRESSED_PHENIO="phenio.db.gz"
 DECOMPRESSED_PHENIO="phenio.db"
 if [ ! -f "${DECOMPRESSED_PHENIO}" ]; then
   echo "[INFO] phenio.db not found, downloading..."
-  start_download https://data.monarchinitiative.org/monarch-kg/latest/phenio.db.gz
+  start_download https://semanticsql.berkeleybop.io/phenio.db.gz
 else
   echo "[INFO] phenio.db already exists, skipping download."
 fi
