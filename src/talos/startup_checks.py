@@ -105,6 +105,7 @@ SCHEMA = {
 SCHEMA_OPTIONAL = {
     'GeneratePanelData': {
         'require_pheno_match': list,
+        'default_panel_only_without_matches': bool,
         'forbidden_genes': list,
         'forced_panels': list,
         'manual_overrides': list,

@@ -9,6 +9,8 @@ panelapp = 'https://panelapp-aus.org/api/v1/panels'
 default_panel = 137
 # these genes are removed from the base panel, but will be included if they occur in a phenotype-matched panel
 require_pheno_match = ['FLG', 'GJB2', 'F2', 'F5', 'HFE']
+# if true, the default panel is only applied to participants with no HPO-matched panels
+default_panel_only_without_matches = false
 # genes to remove from any panel, matched or otherwise. Effectively a blacklist
 forbidden_genes = ['a', 'list', 'of', 'forbidden', 'genes']  # symbols, ENSG, or a mix
 # IDs of panels to apply to all participants in this analysis, regardless of phenotype

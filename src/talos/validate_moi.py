@@ -62,6 +62,19 @@ MALE_FEMALE = {
 CUSTOM_PANEL_ID = 0
 
 
+def default_panel_applies(participant: ParticipantHPOPanels | None) -> bool:
+    """Whether the default panel applies to this participant.
+
+    It applies to everyone, unless default_panel_only_without_matches is set: then only to
+    participants with no HPO-matched panels (forced and custom panels don't count as matches).
+    """
+    if participant is None or not config_retrieve(['GeneratePanelData', 'default_panel_only_without_matches'], False):
+        return True
+    default_panel = config_retrieve(['GeneratePanelData', 'default_panel'], 137)
+    forced_panel_ids = set(config_retrieve(['GeneratePanelData', 'forced_panels'], []))
+    return not participant.panels - forced_panel_ids - {default_panel, CUSTOM_PANEL_ID}
+
+
 def participant_moi_groups(
     gene_data: GeneDetail | RegionDetail,
     participants: dict[str, ParticipantHPOPanels],
@@ -80,7 +93,7 @@ def participant_moi_groups(
 
     for sample_id, participant in participants.items():
         applicable_panels = gene_data.panels.intersection(participant.panels | forced_panel_ids)
-        if default_panel in gene_data.panels:
+        if default_panel in gene_data.panels and default_panel_applies(participant):
             applicable_panels.add(default_panel)
         if not applicable_panels:
             continue
@@ -283,7 +296,10 @@ def filter_results_to_panels(
             all_matches_for_this_gene = set()
 
         # if this gene is not on a forced or naturally matched panel for this participant, skip
-        if not (forced_panels_for_this_gene or natural_matches_for_this_gene or (default_panel in gene_panels)):
+        default_applies = default_panel in gene_panels and default_panel_applies(
+            panelapp.participants.get(each_event.sample),
+        )
+        if not (forced_panels_for_this_gene or natural_matches_for_this_gene or default_applies):
             continue
 
         # don't remove variants here, we do that in the pheno-matching stage
