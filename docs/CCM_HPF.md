@@ -287,6 +287,11 @@ FAM002	child_2	0	0	2	2	HP:0004322
 
 Sample IDs must match the VCF.
 
+To build the cohort small-variant and SV/CNV VCFs from per-family VCFs (DRAGEN, pbsv, HiFiCNV, Sawfish), use the
+normalization and merging scripts in
+[`scripts/normalization_merging`](https://github.com/rohan-ah-khan/ccm-talos/tree/main/scripts/normalization_merging).
+Their README describes how to run each script and what it does.
+
 The HPF launcher takes the input TSV, output directory, and a run name. It
 therefore does not hard-code a production cohort layout:
 
